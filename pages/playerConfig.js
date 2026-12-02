@@ -26,7 +26,12 @@ import {
   DialogActions,
   Snackbar,
   Alert,
+  IconButton,
+  Tooltip,
 } from '@mui/material';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import Head from 'next/head';
+import AdminShell from '../components/AdminShell';
 import { noCacheHeaders } from '../helpers/misc';
 import { guestSlotInfo, isGuestSlot, ratingFor } from '../helpers/guestSlots';
 import RosterEditor from '../components/RosterEditor';
@@ -463,357 +468,265 @@ function PlayerConfigPage() {
 
   const displayedPlayers = getFilteredAndSortedPlayers();
 
-  return (
-    <Container maxWidth="xl" sx={{ py: 4 }}>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: 3 }}>
-        <Typography variant="h5" sx={{ mr: 2, fontWeight: 700 }}>⚽ Players & this week</Typography>
-        {[
-          ['#this-week', '📊 Teams'],
-          ['#balance', '⚖️ Balance'],
-          ['#roster', '📋 Roster'],
-          ['#players', '👥 All players'],
-        ].map(([href, label]) => (
-          <Chip key={href} label={label} component="a" href={href} clickable size="small" variant="outlined" />
-        ))}
-        <Chip label="✏️ Full roster page" component="a" href="/soccernowEdit" clickable size="small" variant="outlined" />
+  const teamTotals = (t) => {
+    const ps = t?.players || [];
+    const total = ps.reduce((sum, p) => sum + (p.rating || 0), 0);
+    return {
+      count: ps.length,
+      total,
+      avg: ps.length ? total / ps.length : 0,
+      gks: ps.filter((p) => p.goalkeeper).length,
+      defenders: ps.filter((p) => p.position === 'defender').length,
+      high: ps.filter((p) => (p.rating || 0) >= ratingFilter).length,
+    };
+  };
+  const W = analysis ? teamTotals(analysis.white) : null;
+  const D = analysis ? teamTotals(analysis.dark) : null;
+  const whiteShare = W && D && W.total + D.total > 0 ? (W.total / (W.total + D.total)) * 100 : 50;
+
+  const POSITION_COLORS = {
+    goalkeeper: '#fbbf24',
+    defender: '#60a5fa',
+    midfielder: '#a78bfa',
+    striker: '#f472b6',
+  };
+
+  const renderCompare = (label, w, d, { fmt = (v) => v, alert = null, tolerance = 0 } = {}) => {
+    const same = Math.abs(w - d) <= tolerance;
+    return (
+      <Box sx={{ p: 1.5, borderRadius: 3, bgcolor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }}>
+        <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          {label}
+        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mt: 0.25 }}>
+          <Typography sx={{ fontWeight: 800, fontSize: 20 }}>{fmt(w)}</Typography>
+          <Typography sx={{ color: 'text.secondary' }}>vs</Typography>
+          <Typography sx={{ fontWeight: 800, fontSize: 20 }}>{fmt(d)}</Typography>
+          <Box sx={{ flex: 1 }} />
+          <Typography sx={{ fontSize: 13, fontWeight: 700, color: alert ? '#f87171' : same ? '#34d399' : '#fbbf24' }}>
+            {alert || (same ? 'even' : 'uneven')}
+          </Typography>
+        </Box>
       </Box>
-      
-      {/* Current Game Analysis */}
+    );
+  };
+
+  const renderTeamCard = (team, tone) => {
+    const totals = tone === 'white' ? W : D;
+    const other = tone === 'white' ? 'dark' : 'white';
+    return (
+      <Paper sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 4, height: '100%', bgcolor: '#141417' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
+          <Box sx={{ width: 14, height: 14, borderRadius: '50%', bgcolor: tone === 'white' ? '#fafafa' : '#3f3f46', border: '2px solid rgba(255,255,255,0.25)' }} />
+          <Typography variant="h6" sx={{ fontSize: '1.05rem' }}>{tone === 'white' ? 'White' : 'Dark'}</Typography>
+          <Typography sx={{ color: 'text.secondary', fontWeight: 700 }}>{totals.count} players</Typography>
+        </Box>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1, mb: 1.5 }}>
+          {[
+            ['Avg', totals.avg.toFixed(1)],
+            ['Total', totals.total.toFixed(1)],
+            ['GK', totals.gks],
+            [`≥${ratingFilter}`, totals.high],
+          ].map(([k, v]) => (
+            <Box key={k} sx={{ p: 1, borderRadius: 2, bgcolor: 'rgba(255,255,255,0.04)', textAlign: 'center' }}>
+              <Typography sx={{ fontSize: 18, fontWeight: 800 }}>{v}</Typography>
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>{k}</Typography>
+            </Box>
+          ))}
+        </Box>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 1.5 }}>
+          {Object.entries(team.positions).map(([position, count]) => (
+            <Chip
+              key={position}
+              label={`${position} ${count}`}
+              size="small"
+              sx={{ bgcolor: 'rgba(255,255,255,0.05)', color: POSITION_COLORS[position] || 'text.primary' }}
+            />
+          ))}
+        </Box>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          {team.players.map((player, idx) => {
+            const high = (player.rating || 0) >= ratingFilter;
+            const key = `${tone}-${player.name}`;
+            return (
+              <Box
+                key={idx}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 1,
+                  px: 1.25,
+                  py: 0.6,
+                  borderRadius: 2,
+                  bgcolor: high ? 'rgba(16,185,129,0.10)' : 'rgba(255,255,255,0.02)',
+                  border: '1px solid',
+                  borderColor: high ? 'rgba(16,185,129,0.35)' : 'rgba(255,255,255,0.05)',
+                }}
+              >
+                <Typography sx={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: '0.9rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {player.goalkeeper ? '🧤 ' : ''}{player.name}
+                  {player.guest && <Box component="span" sx={{ ml: 0.75, fontSize: '0.68rem', color: '#7dd3fc' }}>guest</Box>}
+                </Typography>
+                {editingAnalysisPosition === key ? (
+                  <Select
+                    size="small"
+                    value={player.position}
+                    onChange={(e) => handleAnalysisPositionUpdate(player.name, e.target.value)}
+                    onClose={() => setEditingAnalysisPosition(null)}
+                    autoFocus
+                    defaultOpen
+                    sx={{ fontSize: '0.75rem', height: 28 }}
+                  >
+                    <MenuItem value="goalkeeper">Goalkeeper</MenuItem>
+                    <MenuItem value="defender">Defender</MenuItem>
+                    <MenuItem value="midfielder">Midfielder</MenuItem>
+                    <MenuItem value="striker">Striker</MenuItem>
+                  </Select>
+                ) : (
+                  <Chip
+                    label={player.position}
+                    size="small"
+                    onClick={player.guest ? undefined : () => setEditingAnalysisPosition(key)}
+                    sx={{ fontSize: '0.7rem', height: 22, bgcolor: 'transparent', border: '1px solid rgba(255,255,255,0.12)', color: POSITION_COLORS[player.position] || 'text.secondary' }}
+                  />
+                )}
+                {!player.guest && (
+                  <Tooltip title={`Move to ${other}`}>
+                    <IconButton size="small" onClick={() => handleGameTeamSwitch(player.name, tone)}>
+                      <SwapHorizIcon fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                )}
+                {editingAnalysisRating === key ? (
+                  <TextField
+                    type="number"
+                    inputProps={{ min: 1, max: 10, step: 0.1 }}
+                    defaultValue={player.rating}
+                    onBlur={(e) => handleAnalysisRatingUpdate(player.name, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleAnalysisRatingUpdate(player.name, e.target.value);
+                      if (e.key === 'Escape') setEditingAnalysisRating(null);
+                    }}
+                    size="small"
+                    sx={{ width: 72 }}
+                    autoFocus
+                  />
+                ) : (
+                  <Box
+                    component="button"
+                    onClick={() => !player.guest && setEditingAnalysisRating(key)}
+                    title={player.guest ? 'Guest default rating (keeper 8.5, extra 6)' : 'Click to edit rating'}
+                    sx={{
+                      minWidth: 44,
+                      border: 0,
+                      cursor: player.guest ? 'default' : 'pointer',
+                      borderRadius: 1.5,
+                      px: 0.75,
+                      py: 0.25,
+                      fontWeight: 800,
+                      fontSize: '0.85rem',
+                      color: high ? '#34d399' : '#e4e4e7',
+                      bgcolor: 'rgba(255,255,255,0.06)',
+                    }}
+                  >
+                    {player.rating || 'N/A'}
+                  </Box>
+                )}
+              </Box>
+            );
+          })}
+        </Box>
+      </Paper>
+    );
+  };
+
+  return (
+    <Box>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 2, mb: 2.5 }}>
+        <Box sx={{ flex: '1 1 280px' }}>
+          <Typography variant="overline" sx={{ color: '#10b981', fontWeight: 700, letterSpacing: '0.12em' }}>
+            Private · only you see ratings
+          </Typography>
+          <Typography variant="h5" sx={{ fontSize: { xs: '1.4rem', md: '1.75rem' } }}>Players & balance</Typography>
+        </Box>
+        <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+          {[
+            ['#this-week', 'Teams'],
+            ['#balance', 'Balance'],
+            ['#roster', 'Roster'],
+            ['#players', 'All players'],
+          ].map(([href, label]) => (
+            <Chip key={href} label={label} component="a" href={href} clickable size="small" variant="outlined" />
+          ))}
+        </Box>
+      </Box>
+
       {analysis && (
-        <Grid container spacing={3} sx={{ mb: 4 }}>
-          <Grid item xs={12}>
-            <Typography variant="h5" gutterBottom id="this-week" sx={{ scrollMarginTop: 16 }}>Current Game Analysis</Typography>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
-              <Typography variant="body2">Filter players with rating ≥</Typography>
+        <>
+          {/* Teams */}
+          <Box id="this-week" sx={{ scrollMarginTop: 72, mb: 2 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1.5, flexWrap: 'wrap' }}>
+              <Typography variant="h6">This week's teams</Typography>
+              <Box sx={{ flex: 1 }} />
+              <Typography variant="body2" color="text.secondary">Highlight rating ≥</Typography>
               <TextField
                 type="number"
                 value={ratingFilter}
                 onChange={(e) => setRatingFilter(parseFloat(e.target.value) || 0)}
                 inputProps={{ min: 0, max: 10, step: 0.1 }}
                 size="small"
-                sx={{ width: 80 }}
+                sx={{ width: 84 }}
               />
-              <Typography variant="body2" color="text.secondary">
-                White: {analysis.white.players.filter(p => (p.rating || 0) >= ratingFilter).length} | 
-                Dark: {analysis.dark.players.filter(p => (p.rating || 0) >= ratingFilter).length}
-              </Typography>
             </Box>
-          </Grid>
-          
-          {/* White Team Analysis */}
-          <Grid item xs={12} md={6}>
-            <Card>
-              <CardContent>
-                <Typography variant="h6" gutterBottom>
-                  🏳️ White Team ({analysis.white.totalPlayers} players)
-                </Typography>
-                <Typography variant="body1" gutterBottom>
-                  <strong>Average Rating:</strong> {analysis.white.avgRating}/10
-                </Typography>
-                <Typography variant="body1" gutterBottom>
-                  <strong>Total Rating:</strong> {analysis.white.players.reduce((sum, p) => sum + (p.rating || 0), 0).toFixed(1)}
-                </Typography>
-                <Typography variant="body1" gutterBottom>
-                  <strong>Goalkeepers:</strong> {analysis.white.players.filter(p => p.goalkeeper).length}
-                </Typography>
-                <Typography variant="body1" gutterBottom>
-                  <strong>High Rating (≥{ratingFilter}):</strong> {analysis.white.players.filter(p => (p.rating || 0) >= ratingFilter).length}
-                </Typography>
-                <Typography variant="subtitle2" gutterBottom>Position Distribution:</Typography>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
-                  {Object.entries(analysis.white.positions).map(([position, count]) => (
-                    <Chip 
-                      key={position} 
-                      label={`${position}: ${count}`} 
-                      size="small" 
-                      color="primary"
-                    />
-                  ))}
-                </Box>
-                <Typography variant="subtitle2" gutterBottom>Players:</Typography>
-                <Box sx={{ maxHeight: 400, overflow: 'auto' }}>
-                  {analysis.white.players.map((player, idx) => (
-                    <Typography 
-                      key={idx} 
-                      variant="body2" 
-                      sx={{ 
-                        display: 'flex', 
-                        justifyContent: 'space-between', 
-                        alignItems: 'center',
-                        py: 0.5,
-                        borderBottom: '1px solid #f0f0f0',
-                        bgcolor: (player.rating || 0) >= ratingFilter ? '#e8f5e8' : 'transparent',
-                        fontWeight: (player.rating || 0) >= ratingFilter ? 'bold' : 'normal'
-                      }}
-                    >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1 }}>
-                        <span>
-                          {player.goalkeeper ? '🧤' : ''} {player.name}
-                        </span>
-                        {editingAnalysisPosition === `white-${player.name}` ? (
-                          <FormControl size="small" sx={{ minWidth: 80 }}>
-                            <Select
-                              value={player.position}
-                              onChange={(e) => handleAnalysisPositionUpdate(player.name, e.target.value)}
-                              autoFocus
-                              sx={{ fontSize: '0.7rem' }}
-                            >
-                              <MenuItem value="goalkeeper">Goalkeeper</MenuItem>
-                              <MenuItem value="defender">Defender</MenuItem>
-                              <MenuItem value="midfielder">Midfielder</MenuItem>
-                              <MenuItem value="striker">Striker</MenuItem>
-                            </Select>
-                          </FormControl>
-                        ) : (
-                          <Chip 
-                            label={player.position} 
-                            size="small" 
-                            variant="outlined" 
-                            sx={{ fontSize: '0.7rem', cursor: 'pointer' }}
-                            onClick={() => !player.guest && setEditingAnalysisPosition(`white-${player.name}`)}
-                          />
-                        )}
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          onClick={() => handleGameTeamSwitch(player.name, 'white')}
-                          sx={{ 
-                            minWidth: '60px', 
-                            fontSize: '0.7rem',
-                            py: 0.2,
-                            px: 1
-                          }}
-                        >
-                          → 🏴
-                        </Button>
-                      </span>
-                      {editingAnalysisRating === `white-${player.name}` ? (
-                        <TextField
-                          type="number"
-                          inputProps={{ min: 1, max: 10, step: 0.1 }}
-                          defaultValue={player.rating}
-                          onBlur={(e) => handleAnalysisRatingUpdate(player.name, e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleAnalysisRatingUpdate(player.name, e.target.value);
-                            if (e.key === 'Escape') setEditingAnalysisRating(null);
-                          }}
-                          size="small"
-                          sx={{ width: 60, ml: 1 }}
-                          autoFocus
-                        />
-                      ) : (
-                        <span 
-                          style={{ fontWeight: 'bold', cursor: 'pointer' }}
-                          onClick={() => !player.guest && setEditingAnalysisRating(`white-${player.name}`)}
-                          title={player.guest ? 'Guest default rating (keeper 8.5, extra 6)' : 'Click to edit'}
-                        >
-                          ⭐ {player.rating || 'N/A'}{player.guest ? ' (guest)' : ''}
-                        </span>
-                      )}
-                    </Typography>
-                  ))}
-                </Box>
-              </CardContent>
-            </Card>
-          </Grid>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2 }}>
+              {renderTeamCard(analysis.white, 'white')}
+              {renderTeamCard(analysis.dark, 'dark')}
+            </Box>
+          </Box>
 
-          {/* Dark Team Analysis */}
-          <Grid item xs={12} md={6}>
-            <Card>
-              <CardContent>
-                <Typography variant="h6" gutterBottom>
-                  🏴 Dark Team ({analysis.dark.totalPlayers} players)
+          {/* Team Balance */}
+          <Paper id="balance" sx={{ scrollMarginTop: 72, p: { xs: 1.5, sm: 2.5 }, borderRadius: 4, mb: 3, bgcolor: '#141417' }}>
+            <Typography variant="h6" gutterBottom>⚖️ Team Balance & Statistics</Typography>
+            <Box sx={{ mb: 2 }}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
+                <Typography sx={{ fontWeight: 700 }}>White {whiteShare.toFixed(1)}%</Typography>
+                <Typography sx={{ color: 'text.secondary', fontSize: 13 }}>
+                  {Math.abs(whiteShare - 50) < 1.5 ? '✅ balanced' : whiteShare > 50 ? 'White stronger' : 'Dark stronger'}
                 </Typography>
-                <Typography variant="body1" gutterBottom>
-                  <strong>Average Rating:</strong> {analysis.dark.avgRating}/10
-                </Typography>
-                <Typography variant="body1" gutterBottom>
-                  <strong>Total Rating:</strong> {analysis.dark.players.reduce((sum, p) => sum + (p.rating || 0), 0).toFixed(1)}
-                </Typography>
-                <Typography variant="body1" gutterBottom>
-                  <strong>Goalkeepers:</strong> {analysis.dark.players.filter(p => p.goalkeeper).length}
-                </Typography>
-                <Typography variant="body1" gutterBottom>
-                  <strong>High Rating (≥{ratingFilter}):</strong> {analysis.dark.players.filter(p => (p.rating || 0) >= ratingFilter).length}
-                </Typography>
-                <Typography variant="subtitle2" gutterBottom>Position Distribution:</Typography>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
-                  {Object.entries(analysis.dark.positions).map(([position, count]) => (
-                    <Chip 
-                      key={position} 
-                      label={`${position}: ${count}`} 
-                      size="small" 
-                      color="secondary"
-                    />
-                  ))}
-                </Box>
-                <Typography variant="subtitle2" gutterBottom>Players:</Typography>
-                <Box sx={{ maxHeight: 400, overflow: 'auto' }}>
-                  {analysis.dark.players.map((player, idx) => (
-                    <Typography 
-                      key={idx} 
-                      variant="body2" 
-                      sx={{ 
-                        display: 'flex', 
-                        justifyContent: 'space-between', 
-                        alignItems: 'center',
-                        py: 0.5,
-                        borderBottom: '1px solid #f0f0f0',
-                        bgcolor: (player.rating || 0) >= ratingFilter ? '#e8f5e8' : 'transparent',
-                        fontWeight: (player.rating || 0) >= ratingFilter ? 'bold' : 'normal'
-                      }}
-                    >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1 }}>
-                        <span>
-                          {player.goalkeeper ? '🧤' : ''} {player.name}
-                        </span>
-                        {editingAnalysisPosition === `dark-${player.name}` ? (
-                          <FormControl size="small" sx={{ minWidth: 80 }}>
-                            <Select
-                              value={player.position}
-                              onChange={(e) => handleAnalysisPositionUpdate(player.name, e.target.value)}
-                              autoFocus
-                              sx={{ fontSize: '0.7rem' }}
-                            >
-                              <MenuItem value="goalkeeper">Goalkeeper</MenuItem>
-                              <MenuItem value="defender">Defender</MenuItem>
-                              <MenuItem value="midfielder">Midfielder</MenuItem>
-                              <MenuItem value="striker">Striker</MenuItem>
-                            </Select>
-                          </FormControl>
-                        ) : (
-                          <Chip 
-                            label={player.position} 
-                            size="small" 
-                            variant="outlined" 
-                            sx={{ fontSize: '0.7rem', cursor: 'pointer' }}
-                            onClick={() => !player.guest && setEditingAnalysisPosition(`dark-${player.name}`)}
-                          />
-                        )}
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          onClick={() => handleGameTeamSwitch(player.name, 'dark')}
-                          sx={{ 
-                            minWidth: '60px', 
-                            fontSize: '0.7rem',
-                            py: 0.2,
-                            px: 1
-                          }}
-                        >
-                          → 🏳️
-                        </Button>
-                      </span>
-                      {editingAnalysisRating === `dark-${player.name}` ? (
-                        <TextField
-                          type="number"
-                          inputProps={{ min: 1, max: 10, step: 0.1 }}
-                          defaultValue={player.rating}
-                          onBlur={(e) => handleAnalysisRatingUpdate(player.name, e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleAnalysisRatingUpdate(player.name, e.target.value);
-                            if (e.key === 'Escape') setEditingAnalysisRating(null);
-                          }}
-                          size="small"
-                          sx={{ width: 60, ml: 1 }}
-                          autoFocus
-                        />
-                      ) : (
-                        <span 
-                          style={{ fontWeight: 'bold', cursor: 'pointer' }}
-                          onClick={() => !player.guest && setEditingAnalysisRating(`dark-${player.name}`)}
-                          title={player.guest ? 'Guest default rating (keeper 8.5, extra 6)' : 'Click to edit'}
-                        >
-                          ⭐ {player.rating || 'N/A'}{player.guest ? ' (guest)' : ''}
-                        </span>
-                      )}
-                    </Typography>
-                  ))}
-                </Box>
-              </CardContent>
-            </Card>
-          </Grid>
-
-          {/* Team Balance Comparison */}
-          <Grid item xs={12} id="balance" sx={{ scrollMarginTop: 16 }}>
-            <Card>
-              <CardContent>
-                <Typography variant="h6" gutterBottom>⚖️ Team Balance & Statistics</Typography>
-                
-                <Grid container spacing={2}>
-                  <Grid item xs={12} md={4}>
-                    <Typography variant="body1" gutterBottom>
-                      <strong>Average Rating Difference:</strong> {Math.abs(analysis.white.avgRating - analysis.dark.avgRating).toFixed(1)} 
-                      {analysis.white.avgRating > analysis.dark.avgRating 
-                        ? " (🏳️ White stronger)" 
-                        : analysis.dark.avgRating > analysis.white.avgRating 
-                          ? " (🏴 Dark stronger)" 
-                          : " (✅ Balanced)"
-                      }
-                    </Typography>
-                    <Typography variant="body1" gutterBottom>
-                      <strong>Total Rating Difference:</strong> {Math.abs(
-                        analysis.white.players.reduce((sum, p) => sum + (p.rating || 0), 0) -
-                        analysis.dark.players.reduce((sum, p) => sum + (p.rating || 0), 0)
-                      ).toFixed(1)}
-                    </Typography>
-                  </Grid>
-                  
-                  <Grid item xs={12} md={4}>
-                    <Typography variant="body1" gutterBottom>
-                      <strong>Player Count:</strong> {analysis.white.totalPlayers} vs {analysis.dark.totalPlayers}
-                      {analysis.white.totalPlayers !== analysis.dark.totalPlayers && " ⚠️ Unbalanced"}
-                    </Typography>
-                    <Typography variant="body1" gutterBottom>
-                      <strong>Goalkeepers:</strong> {analysis.white.players.filter(p => p.goalkeeper).length} vs {analysis.dark.players.filter(p => p.goalkeeper).length}
-                      {analysis.white.players.filter(p => p.goalkeeper).length !== analysis.dark.players.filter(p => p.goalkeeper).length && " ⚠️ Unbalanced"}
-                      {analysis.white.players.filter(p => p.goalkeeper).length === 0 && " 🚨 White has no GK"}
-                      {analysis.dark.players.filter(p => p.goalkeeper).length === 0 && " 🚨 Dark has no GK"}
-                    </Typography>
-                    <Typography variant="body1" gutterBottom>
-                      <strong>Defenders:</strong> {analysis.white.players.filter(p => p.position === 'defender').length} vs {analysis.dark.players.filter(p => p.position === 'defender').length}
-                      {analysis.white.players.filter(p => p.position === 'defender').length < 2 && " 🚨 White < 2 defenders"}
-                      {analysis.dark.players.filter(p => p.position === 'defender').length < 2 && " 🚨 Dark < 2 defenders"}
-                    </Typography>
-                    <Typography variant="body1" gutterBottom>
-                      <strong>High Rating (≥{ratingFilter}):</strong> {analysis.white.players.filter(p => (p.rating || 0) >= ratingFilter).length} vs {analysis.dark.players.filter(p => (p.rating || 0) >= ratingFilter).length}
-                      {analysis.white.players.filter(p => (p.rating || 0) >= ratingFilter).length !== analysis.dark.players.filter(p => (p.rating || 0) >= ratingFilter).length && " ⚠️ Unbalanced"}
-                    </Typography>
-                  </Grid>
-                  
-                  <Grid item xs={12} md={4}>
-                    <Typography variant="body1" gutterBottom>
-                      <strong>Total Players:</strong> {analysis.white.totalPlayers + analysis.dark.totalPlayers}
-                    </Typography>
-                    <Typography variant="body1" gutterBottom>
-                      <strong>Overall Average Rating:</strong> {(
-                        (analysis.white.players.reduce((sum, p) => sum + (p.rating || 0), 0) + 
-                         analysis.dark.players.reduce((sum, p) => sum + (p.rating || 0), 0)) / 
-                        (analysis.white.totalPlayers + analysis.dark.totalPlayers)
-                      ).toFixed(1)}/10
-                    </Typography>
-                  </Grid>
-                </Grid>
-              </CardContent>
-            </Card>
-          </Grid>
-        </Grid>
+                <Typography sx={{ fontWeight: 700 }}>{(100 - whiteShare).toFixed(1)}% Dark</Typography>
+              </Box>
+              <Box sx={{ height: 12, borderRadius: 999, overflow: 'hidden', display: 'flex', bgcolor: '#3f3f46' }}>
+                <Box sx={{ width: `${whiteShare}%`, bgcolor: '#fafafa', transition: 'width .4s' }} />
+              </Box>
+            </Box>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(3, 1fr)' }, gap: 1 }}>
+              {renderCompare('Average rating', W.avg, D.avg, { fmt: (v) => v.toFixed(1), tolerance: 0.2 })}
+              {renderCompare('Total rating', W.total, D.total, { fmt: (v) => v.toFixed(1), tolerance: 2 })}
+              {renderCompare('Players', W.count, D.count)}
+              {renderCompare('Goalkeepers', W.gks, D.gks, {
+                alert: W.gks === 0 ? 'White no GK' : D.gks === 0 ? 'Dark no GK' : null,
+              })}
+              {renderCompare('Defenders', W.defenders, D.defenders, {
+                alert: W.defenders < 2 ? 'White < 2' : D.defenders < 2 ? 'Dark < 2' : null,
+              })}
+              {renderCompare(`High rated (≥${ratingFilter})`, W.high, D.high)}
+            </Box>
+          </Paper>
+        </>
       )}
 
       {/* This week's roster: the same tools as /soccernowEdit (add players,
           guest keepers/extras, paid, team, GK, waitlist). Edits here refresh
           the analysis above. */}
-      <Card sx={{ mb: 4 }} id="roster">
-        <CardContent>
-          <Typography variant="h6" gutterBottom>📋 This week's roster</Typography>
-          <RosterEditor isEditMode embedded onDataChange={fetchCurrentGameData} refreshKey={rosterRefreshKey} />
-        </CardContent>
-      </Card>
+      <Box id="roster" sx={{ scrollMarginTop: 72, mb: 4 }}>
+        <RosterEditor isEditMode embedded onDataChange={fetchCurrentGameData} refreshKey={rosterRefreshKey} />
+      </Box>
 
       {/* Player Management */}
-      <Box sx={{ mb: 3, display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+      <Box sx={{ mb: 1.5, display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }} id="players">
+        <Typography variant="h6" sx={{ mr: 'auto', scrollMarginTop: 72 }}>All players</Typography>
         <Button variant="contained" onClick={handleAddPlayer}>
-          Add New Player
+          + New player
         </Button>
         <Button 
           variant="outlined" 
@@ -837,13 +750,12 @@ function PlayerConfigPage() {
             }
           }}
         >
-          🔄 Sync New Players from Payments
+          🔄 Sync from payments
         </Button>
       </Box>
 
       {/* Filtering and Sorting Controls */}
-      <Paper sx={{ p: 2, mb: 2, position: 'sticky', top: 0, zIndex: 4 }} id="players">
-        <Typography variant="h6" gutterBottom>👥 All players</Typography>
+      <Paper sx={{ p: 1.5, mb: 1.5, position: 'sticky', top: 64, zIndex: 4, borderRadius: 3, bgcolor: 'rgba(24,24,27,0.92)', backdropFilter: 'blur(8px)' }}>
         <Grid container spacing={2} alignItems="center">
           <Grid item xs={12} sm={6} md={3}>
             <TextField
@@ -923,10 +835,10 @@ function PlayerConfigPage() {
       </Paper>
 
       {/* Players Table */}
-      <TableContainer component={Paper}>
+      <TableContainer component={Paper} sx={{ borderRadius: 3, mb: 4 }}>
         <Table size="small">
           <TableHead>
-            <TableRow sx={{ '& th': { fontWeight: 700, bgcolor: '#fafafa' } }}>
+            <TableRow sx={{ '& th': { fontWeight: 700, bgcolor: '#141417' } }}>
               <TableCell>⭐</TableCell>
               <TableCell>Name</TableCell>
               <TableCell title="Your manual rating for team balancing">Admin Rating</TableCell>
@@ -941,7 +853,7 @@ function PlayerConfigPage() {
           </TableHead>
           <TableBody>
             {displayedPlayers.map((player) => (
-              <TableRow key={player.name} sx={{ bgcolor: player.favorite ? '#fff9c4' : 'inherit' }}>
+              <TableRow key={player.name} hover sx={{ bgcolor: player.favorite ? 'rgba(251,191,36,0.07)' : 'inherit' }}>
                 <TableCell 
                   onClick={() => {
                     const updatedPlayers = players.map(p => 
@@ -950,13 +862,13 @@ function PlayerConfigPage() {
                     setPlayers(updatedPlayers);
                     autoSavePlayersConfig(updatedPlayers);
                   }} 
-                  sx={{ cursor: 'pointer', textAlign: 'center', '&:hover': { bgcolor: 'grey.50' } }}
+                  sx={{ cursor: 'pointer', textAlign: 'center', '&:hover': { bgcolor: 'rgba(255,255,255,0.04)' } }}
                 >
                   <span style={{ fontSize: '18px' }}>
                     {player.favorite ? '⭐' : '☆'}
                   </span>
                 </TableCell>
-                <TableCell onClick={() => handleEditField(player, 'name')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'grey.50' } }}>
+                <TableCell onClick={() => handleEditField(player, 'name')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'rgba(255,255,255,0.04)' } }}>
                   {editingField === `${player.name}-name` ? (
                     <TextField
                       value={editingPlayer.name}
@@ -971,7 +883,7 @@ function PlayerConfigPage() {
                     player.name
                   )}
                 </TableCell>
-                <TableCell onClick={() => handleEditField(player, 'rating')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'grey.50' } }}>
+                <TableCell onClick={() => handleEditField(player, 'rating')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'rgba(255,255,255,0.04)' } }}>
                   {editingField === `${player.name}-rating` ? (
                     <TextField
                       type="number"
@@ -985,10 +897,10 @@ function PlayerConfigPage() {
                       fullWidth
                     />
                   ) : (
-                    <span style={{ fontWeight: 'bold' }}>{player.rating || '-'}</span>
+                    <span style={{ fontWeight: 800, color: (player.rating || 0) >= 8 ? '#34d399' : undefined }}>{player.rating || '-'}</span>
                   )}
                 </TableCell>
-                <TableCell sx={{ color: '#666' }}>
+                <TableCell sx={{ color: 'text.secondary' }}>
                   {votedRatings[player.name] ? (
                     <span title={`${votedRatings[player.name].totalVotes} votes`}>
                       {votedRatings[player.name].avgRating.toFixed(1)}
@@ -997,10 +909,10 @@ function PlayerConfigPage() {
                       </span>
                     </span>
                   ) : (
-                    <span style={{ color: '#ccc' }}>-</span>
+                    <span style={{ color: '#52525b' }}>-</span>
                   )}
                 </TableCell>
-                <TableCell onClick={() => handleEditField(player, 'position')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'grey.50' } }}>
+                <TableCell onClick={() => handleEditField(player, 'position')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'rgba(255,255,255,0.04)' } }}>
                   {editingField === `${player.name}-position` ? (
                     <FormControl size="small" fullWidth>
                       <Select
@@ -1027,7 +939,7 @@ function PlayerConfigPage() {
                     />
                   )}
                 </TableCell>
-                <TableCell onClick={() => handleEditField(player, 'team')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'grey.50' } }}>
+                <TableCell onClick={() => handleEditField(player, 'team')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'rgba(255,255,255,0.04)' } }}>
                   {editingField === `${player.name}-team` ? (
                     <FormControl size="small" fullWidth>
                       <Select
@@ -1048,7 +960,7 @@ function PlayerConfigPage() {
                     player.team === 'white' ? '🏳️ White' : '🏴 Dark'
                   )}
                 </TableCell>
-                <TableCell onClick={() => handleEditField(player, 'venmoHandle')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'grey.50' } }}>
+                <TableCell onClick={() => handleEditField(player, 'venmoHandle')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'rgba(255,255,255,0.04)' } }}>
                   {editingField === `${player.name}-venmoHandle` ? (
                     <TextField
                       value={editingPlayer.venmoHandle || ''}
@@ -1061,10 +973,10 @@ function PlayerConfigPage() {
                       placeholder="@username"
                     />
                   ) : (
-                    player.venmoHandle ? `@${player.venmoHandle.replace('@', '')}` : <em style={{color: '#999'}}>Click to edit</em>
+                    player.venmoHandle ? `@${player.venmoHandle.replace('@', '')}` : <em style={{color: '#52525b'}}>add</em>
                   )}
                 </TableCell>
-                <TableCell onClick={() => handleEditField(player, 'venmoFullName')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'grey.50' } }}>
+                <TableCell onClick={() => handleEditField(player, 'venmoFullName')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'rgba(255,255,255,0.04)' } }}>
                   {editingField === `${player.name}-venmoFullName` ? (
                     <TextField
                       value={editingPlayer.venmoFullName}
@@ -1076,10 +988,10 @@ function PlayerConfigPage() {
                       fullWidth
                     />
                   ) : (
-                    player.venmoFullName || <em style={{color: '#999'}}>Click to edit</em>
+                    player.venmoFullName || <em style={{color: '#52525b'}}>add</em>
                   )}
                 </TableCell>
-                <TableCell onClick={() => handleEditField(player, 'whatsAppName')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'grey.50' } }}>
+                <TableCell onClick={() => handleEditField(player, 'whatsAppName')} sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'rgba(255,255,255,0.04)' } }}>
                   {editingField === `${player.name}-whatsAppName` ? (
                     <TextField
                       value={editingPlayer.whatsAppName}
@@ -1091,7 +1003,7 @@ function PlayerConfigPage() {
                       fullWidth
                     />
                   ) : (
-                    player.whatsAppName || <em style={{color: '#999'}}>Click to edit</em>
+                    player.whatsAppName || <em style={{color: '#52525b'}}>add</em>
                   )}
                 </TableCell>
                 <TableCell>
@@ -1212,15 +1124,20 @@ function PlayerConfigPage() {
           </Alert>
         ) : <span />}
       </Snackbar>
-    </Container>
+    </Box>
   );
 }
 
 function PlayerConfig() {
   return (
-    <LoginGate title="Player config">
-      <PlayerConfigPage />
-    </LoginGate>
+    <AdminShell>
+      <Head>
+        <title>Players · SoccerNow admin</title>
+      </Head>
+      <LoginGate title="SoccerNow admin">
+        <PlayerConfigPage />
+      </LoginGate>
+    </AdminShell>
   );
 }
 
