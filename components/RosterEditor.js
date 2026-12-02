@@ -723,10 +723,10 @@ export default function RosterEditor({ isEditMode = true, embedded = false, onDa
         </Box>
         <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
           <Button variant="contained" onClick={handleAddRecord}>+ Add player</Button>
-          <Tooltip title="Outside keeper (GK 1, then GK 2). Counts in the roster, marked paid, rating 8.5 (private).">
+          <Tooltip title="Outside keeper (GK 1, then GK 2). Counts in the roster and is marked paid.">
             <Button variant="outlined" onClick={() => handleAddGuest("gk")}>🧤 Guest GK</Button>
           </Tooltip>
-          <Tooltip title="Outside extra player. Counts in the roster, marked paid, rating 6 (private).">
+          <Tooltip title="Outside extra player. Counts in the roster and is marked paid.">
             <Button variant="outlined" onClick={() => handleAddGuest("extra")}>➕ Guest extra</Button>
           </Tooltip>
           <IconButton onClick={(e) => setMoreAnchor(e.currentTarget)} sx={{ border: "1px solid rgba(255,255,255,0.12)", borderRadius: 2.5 }}>
@@ -847,7 +847,7 @@ export default function RosterEditor({ isEditMode = true, embedded = false, onDa
                     </>
                   ) : (
                     <span className="text-zinc-500 text-sm italic">
-                      No Venmo handle set - <a href="/playerConfig" className="text-sky-400 hover:underline">add in config</a>
+                      No Venmo handle saved
                     </span>
                   )}
                 </div>
@@ -944,7 +944,7 @@ export default function RosterEditor({ isEditMode = true, embedded = false, onDa
                     </>
                   ) : (
                     <span className="text-zinc-500 italic">
-                      No Venmo handle - add in <a href="/playerConfig" className="text-sky-400 hover:underline">playerConfig</a>
+                      No Venmo handle saved
                     </span>
                   )}
                 </div>

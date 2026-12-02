@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { getAdminRole, logoutAdmin, ROLE_EVENT } from "./LoginGate";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { Box, Button, CssBaseline, GlobalStyles } from "@mui/material";
@@ -55,18 +56,21 @@ export const adminTheme = createTheme({
 
 const NAV = [
   { href: "/soccernowEdit", label: "Roster" },
-  { href: "/playerConfig", label: "Players & balance" },
+  { href: "/playerConfig", label: "Players & balance", ownerOnly: true },
   { href: "/soccernow", label: "Public list" },
 ];
 
 export default function AdminShell({ children }) {
   const router = useRouter();
+  const [role, setRole] = useState(null);
+  useEffect(() => {
+    const sync = () => setRole(getAdminRole());
+    sync();
+    window.addEventListener(ROLE_EVENT, sync);
+    return () => window.removeEventListener(ROLE_EVENT, sync);
+  }, []);
   const logout = () => {
-    try {
-      localStorage.removeItem("isAuthenticated");
-    } catch {
-      // ignore
-    }
+    logoutAdmin();
     window.location.reload();
   };
 
@@ -113,7 +117,7 @@ export default function AdminShell({ children }) {
                 SoccerNow <Box component="span" sx={{ color: PITCH }}>admin</Box>
               </Box>
             </Box>
-            {NAV.map((item) => {
+            {NAV.filter((item) => !item.ownerOnly || role === "owner").map((item) => {
               const active = router.pathname === item.href;
               return (
                 <Link key={item.href} href={item.href} style={{ textDecoration: "none" }}>
@@ -137,7 +141,7 @@ export default function AdminShell({ children }) {
               );
             })}
             <Box sx={{ flex: 1 }} />
-            <Button size="small" color="inherit" onClick={logout} sx={{ color: "text.secondary", display: { xs: "none", sm: "inline-flex" } }}>
+            <Button size="small" color="inherit" onClick={logout} sx={{ color: "text.secondary", display: role ? { xs: "none", sm: "inline-flex" } : "none" }}>
               Log out
             </Button>
           </Box>

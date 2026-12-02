@@ -1134,7 +1134,7 @@ function PlayerConfig() {
       <Head>
         <title>Players · SoccerNow admin</title>
       </Head>
-      <LoginGate title="SoccerNow admin">
+      <LoginGate title="SoccerNow admin" allow={["owner"]}>
         <PlayerConfigPage />
       </LoginGate>
     </AdminShell>

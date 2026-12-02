@@ -1,45 +1,77 @@
 import React, { useEffect, useState } from "react";
 import { Box, Button, Paper, TextField, Typography } from "@mui/material";
 
-// Same simple admin login the edit pages always used. Shared so
-// /soccernowEdit and /playerConfig behave the same (one login unlocks both).
-const HARDCODED_USERNAME = "Alberto";
-const HARDCODED_PASSWORD = "ForzaJuve+";
+// Simple client-side admin logins.
+//   owner: Alberto. Sees everything (/soccernowEdit and /playerConfig).
+//   guest: helpers Alberto gives the roster login to. Only /soccernowEdit,
+//          and the admin nav never shows /playerConfig to them.
+// Note: this only hides pages in the browser; it is not real security.
+const ACCOUNTS = [
+  { username: "Alberto", password: "ForzaJuve+", role: "owner" },
+  { username: "roster", password: "Garfield745", role: "guest" },
+];
 
-export default function LoginGate({ title = "Admin login", children }) {
+export const ROLE_EVENT = "soccernow-admin-role";
+
+// 'owner' | 'guest' | null. Browsers logged in before roles existed only
+// have isAuthenticated=true, and that was always the owner login.
+export function getAdminRole() {
+  try {
+    if (localStorage.getItem("isAuthenticated") !== "true") return null;
+    return localStorage.getItem("adminRole") === "guest" ? "guest" : "owner";
+  } catch {
+    return null;
+  }
+}
+
+export function logoutAdmin() {
+  try {
+    localStorage.removeItem("isAuthenticated");
+    localStorage.removeItem("adminRole");
+  } catch {
+    // ignore
+  }
+}
+
+export default function LoginGate({ title = "Admin login", allow = ["owner", "guest"], children }) {
   const [ready, setReady] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [role, setRole] = useState(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    try {
-      setIsAuthenticated(localStorage.getItem("isAuthenticated") === "true");
-    } catch {
-      // storage blocked: just ask to log in
-    }
+    setRole(getAdminRole());
     setReady(true);
   }, []);
 
   const handleLogin = (e) => {
     e.preventDefault();
     // Username is not case-sensitive; password is.
-    if (username.trim().toLowerCase() === HARDCODED_USERNAME.toLowerCase() && password === HARDCODED_PASSWORD) {
-      setIsAuthenticated(true);
-      setError("");
-      try {
-        localStorage.setItem("isAuthenticated", "true");
-      } catch {
-        // ignore
-      }
-    } else {
+    const account = ACCOUNTS.find(
+      (a) => a.username.toLowerCase() === username.trim().toLowerCase() && a.password === password
+    );
+    if (!account) {
       setError("Wrong username or password");
+      return;
     }
+    if (!allow.includes(account.role)) {
+      setError("Wrong username or password");
+      return;
+    }
+    setError("");
+    try {
+      localStorage.setItem("isAuthenticated", "true");
+      localStorage.setItem("adminRole", account.role);
+    } catch {
+      // ignore
+    }
+    setRole(account.role);
+    window.dispatchEvent(new Event(ROLE_EVENT));
   };
 
   if (!ready) return null;
-  if (isAuthenticated) return children;
+  if (role && allow.includes(role)) return children;
 
   return (
     <Box sx={{ minHeight: "70vh", display: "flex", alignItems: "center", justifyContent: "center", p: 2 }}>
