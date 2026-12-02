@@ -24,16 +24,17 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  Snackbar,
+  Alert,
 } from '@mui/material';
 import { noCacheHeaders } from '../helpers/misc';
+import { guestSlotInfo, isGuestSlot, ratingFor } from '../helpers/guestSlots';
+import RosterEditor from '../components/RosterEditor';
+import LoginGate from '../components/LoginGate';
 
-const HARDCODED_USERNAME = "Alberto";
-const HARDCODED_PASSWORD = "ForzaJuve+";
-
-function PlayerConfig() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
+function PlayerConfigPage() {
+  const [saveStatus, setSaveStatus] = useState(null); // { severity, text }
+  const [rosterRefreshKey, setRosterRefreshKey] = useState(0);
   const [players, setPlayers] = useState([]);
   const [editingPlayer, setEditingPlayer] = useState(null);
   const [editingField, setEditingField] = useState(null); // Track which field is being edited
@@ -62,17 +63,10 @@ function PlayerConfig() {
   const [votedRatings, setVotedRatings] = useState({}); // Map of playerName -> avgRating from votes
 
   useEffect(() => {
-    const isAuth = localStorage.getItem("isAuthenticated") === "true";
-    setIsAuthenticated(isAuth);
+    fetchPlayersConfig();
+    fetchCurrentGameData();
+    fetchVotedRatings();
   }, []);
-
-  useEffect(() => {
-    if (isAuthenticated) {
-      fetchPlayersConfig();
-      fetchCurrentGameData();
-      fetchVotedRatings();
-    }
-  }, [isAuthenticated]);
 
   const fetchPlayersConfig = async () => {
     try {
@@ -89,7 +83,7 @@ function PlayerConfig() {
 
   const fetchCurrentGameData = async () => {
     try {
-      const response = await fetch('/api/soccernowAllPayments', {
+      const response = await fetch('/api/soccernowAllPayments?_=' + Date.now(), {
         method: 'GET',
         headers: noCacheHeaders,
       });
@@ -121,15 +115,6 @@ function PlayerConfig() {
     }
   };
 
-  const handleLogin = () => {
-    if (username === HARDCODED_USERNAME && password === HARDCODED_PASSWORD) {
-      setIsAuthenticated(true);
-      localStorage.setItem("isAuthenticated", "true");
-    } else {
-      alert("Invalid username or password");
-    }
-  };
-
   const autoSavePlayersConfig = async (updatedPlayers) => {
     try {
       const response = await fetch('/api/playerConfig', {
@@ -143,10 +128,13 @@ function PlayerConfig() {
 
       if (!response.ok) {
         console.error('Auto-save failed:', response.statusText);
-        // Could show a subtle notification here instead of alert
+        setSaveStatus({ severity: 'error', text: `Not saved (${response.status}). Refresh and retry.` });
+      } else {
+        setSaveStatus({ severity: 'success', text: 'Saved' });
       }
     } catch (error) {
       console.error('Auto-save error:', error);
+      setSaveStatus({ severity: 'error', text: 'Not saved: network error' });
     }
   };
 
@@ -366,8 +354,9 @@ function PlayerConfig() {
 
       if (response.ok) {
         console.log(`${playerName} switched from ${currentTeam} to ${newTeam} team`);
-        // Refresh the current game data
+        // Refresh the current game data and the roster editor below
         fetchCurrentGameData();
+        setRosterRefreshKey((k) => k + 1);
       } else {
         console.error(`Failed to switch team for ${playerName}`);
       }
@@ -393,6 +382,18 @@ function PlayerConfig() {
       }
       
       const teamPlayers = team.map(gamePlayer => {
+        // Guests (outside keepers / extras) have no profile: use the slot's
+        // private default rating (keeper 8.5, extra 6).
+        if (isGuestSlot(gamePlayer)) {
+          const info = guestSlotInfo(gamePlayer);
+          return {
+            ...gamePlayer,
+            rating: ratingFor(gamePlayer),
+            position: info.goalkeeper ? 'goalkeeper' : 'midfielder',
+            goalkeeper: info.goalkeeper || Boolean(gamePlayer.goalkeeper),
+            guest: true,
+          };
+        }
         const configPlayer = players.find(p => p.name === gamePlayer.name);
         return configPlayer || { ...gamePlayer, rating: 7.0, position: 'midfielder' };
       });
@@ -462,39 +463,26 @@ function PlayerConfig() {
 
   const displayedPlayers = getFilteredAndSortedPlayers();
 
-  if (!isAuthenticated) {
-    return (
-      <Container>
-        <Typography variant="h4" gutterBottom>Player Config - Login Required</Typography>
-        <Box sx={{ mt: 2 }}>
-          <TextField
-            label="Username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            sx={{ mr: 2 }}
-          />
-          <TextField
-            label="Password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            sx={{ mr: 2 }}
-          />
-          <Button variant="contained" onClick={handleLogin}>Login</Button>
-        </Box>
-      </Container>
-    );
-  }
-
   return (
     <Container maxWidth="xl" sx={{ py: 4 }}>
-      <Typography variant="h4" gutterBottom>Player Configuration & Analysis</Typography>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: 3 }}>
+        <Typography variant="h5" sx={{ mr: 2, fontWeight: 700 }}>⚽ Players & this week</Typography>
+        {[
+          ['#this-week', '📊 Teams'],
+          ['#balance', '⚖️ Balance'],
+          ['#roster', '📋 Roster'],
+          ['#players', '👥 All players'],
+        ].map(([href, label]) => (
+          <Chip key={href} label={label} component="a" href={href} clickable size="small" variant="outlined" />
+        ))}
+        <Chip label="✏️ Full roster page" component="a" href="/soccernowEdit" clickable size="small" variant="outlined" />
+      </Box>
       
       {/* Current Game Analysis */}
       {analysis && (
         <Grid container spacing={3} sx={{ mb: 4 }}>
           <Grid item xs={12}>
-            <Typography variant="h5" gutterBottom>Current Game Analysis</Typography>
+            <Typography variant="h5" gutterBottom id="this-week" sx={{ scrollMarginTop: 16 }}>Current Game Analysis</Typography>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
               <Typography variant="body2">Filter players with rating ≥</Typography>
               <TextField
@@ -582,7 +570,7 @@ function PlayerConfig() {
                             size="small" 
                             variant="outlined" 
                             sx={{ fontSize: '0.7rem', cursor: 'pointer' }}
-                            onClick={() => setEditingAnalysisPosition(`white-${player.name}`)}
+                            onClick={() => !player.guest && setEditingAnalysisPosition(`white-${player.name}`)}
                           />
                         )}
                         <Button
@@ -616,9 +604,10 @@ function PlayerConfig() {
                       ) : (
                         <span 
                           style={{ fontWeight: 'bold', cursor: 'pointer' }}
-                          onClick={() => setEditingAnalysisRating(`white-${player.name}`)}
+                          onClick={() => !player.guest && setEditingAnalysisRating(`white-${player.name}`)}
+                          title={player.guest ? 'Guest default rating (keeper 8.5, extra 6)' : 'Click to edit'}
                         >
-                          ⭐ {player.rating || 'N/A'}
+                          ⭐ {player.rating || 'N/A'}{player.guest ? ' (guest)' : ''}
                         </span>
                       )}
                     </Typography>
@@ -698,7 +687,7 @@ function PlayerConfig() {
                             size="small" 
                             variant="outlined" 
                             sx={{ fontSize: '0.7rem', cursor: 'pointer' }}
-                            onClick={() => setEditingAnalysisPosition(`dark-${player.name}`)}
+                            onClick={() => !player.guest && setEditingAnalysisPosition(`dark-${player.name}`)}
                           />
                         )}
                         <Button
@@ -732,9 +721,10 @@ function PlayerConfig() {
                       ) : (
                         <span 
                           style={{ fontWeight: 'bold', cursor: 'pointer' }}
-                          onClick={() => setEditingAnalysisRating(`dark-${player.name}`)}
+                          onClick={() => !player.guest && setEditingAnalysisRating(`dark-${player.name}`)}
+                          title={player.guest ? 'Guest default rating (keeper 8.5, extra 6)' : 'Click to edit'}
                         >
-                          ⭐ {player.rating || 'N/A'}
+                          ⭐ {player.rating || 'N/A'}{player.guest ? ' (guest)' : ''}
                         </span>
                       )}
                     </Typography>
@@ -745,7 +735,7 @@ function PlayerConfig() {
           </Grid>
 
           {/* Team Balance Comparison */}
-          <Grid item xs={12}>
+          <Grid item xs={12} id="balance" sx={{ scrollMarginTop: 16 }}>
             <Card>
               <CardContent>
                 <Typography variant="h6" gutterBottom>⚖️ Team Balance & Statistics</Typography>
@@ -810,6 +800,16 @@ function PlayerConfig() {
         </Grid>
       )}
 
+      {/* This week's roster: the same tools as /soccernowEdit (add players,
+          guest keepers/extras, paid, team, GK, waitlist). Edits here refresh
+          the analysis above. */}
+      <Card sx={{ mb: 4 }} id="roster">
+        <CardContent>
+          <Typography variant="h6" gutterBottom>📋 This week's roster</Typography>
+          <RosterEditor isEditMode embedded onDataChange={fetchCurrentGameData} refreshKey={rosterRefreshKey} />
+        </CardContent>
+      </Card>
+
       {/* Player Management */}
       <Box sx={{ mb: 3, display: 'flex', gap: 2, flexWrap: 'wrap' }}>
         <Button variant="contained" onClick={handleAddPlayer}>
@@ -842,8 +842,8 @@ function PlayerConfig() {
       </Box>
 
       {/* Filtering and Sorting Controls */}
-      <Paper sx={{ p: 2, mb: 3 }}>
-        <Typography variant="h6" gutterBottom>Filter & Sort Players</Typography>
+      <Paper sx={{ p: 2, mb: 2, position: 'sticky', top: 0, zIndex: 4 }} id="players">
+        <Typography variant="h6" gutterBottom>👥 All players</Typography>
         <Grid container spacing={2} alignItems="center">
           <Grid item xs={12} sm={6} md={3}>
             <TextField
@@ -924,9 +924,9 @@ function PlayerConfig() {
 
       {/* Players Table */}
       <TableContainer component={Paper}>
-        <Table>
+        <Table size="small">
           <TableHead>
-            <TableRow>
+            <TableRow sx={{ '& th': { fontWeight: 700, bgcolor: '#fafafa' } }}>
               <TableCell>⭐</TableCell>
               <TableCell>Name</TableCell>
               <TableCell title="Your manual rating for team balancing">Admin Rating</TableCell>
@@ -1199,7 +1199,28 @@ function PlayerConfig() {
           <Button onClick={handleSaveNewPlayer} variant="contained">Add Player</Button>
         </DialogActions>
       </Dialog>
+
+      <Snackbar
+        open={Boolean(saveStatus)}
+        autoHideDuration={saveStatus?.severity === 'error' ? 6000 : 1500}
+        onClose={() => setSaveStatus(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        {saveStatus ? (
+          <Alert severity={saveStatus.severity} variant="filled" onClose={() => setSaveStatus(null)}>
+            {saveStatus.text}
+          </Alert>
+        ) : <span />}
+      </Snackbar>
     </Container>
+  );
+}
+
+function PlayerConfig() {
+  return (
+    <LoginGate title="Player config">
+      <PlayerConfigPage />
+    </LoginGate>
   );
 }
 

@@ -704,7 +704,9 @@ function GameCard({ game, isExpanded, onToggle }) {
                           {player.goalkeeper && <span className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.3)]">🧤</span>}
                           <span style={{ color: '#18181b' }} className="font-medium">{player.name}</span>
                         </div>
-                        {canRate ? (
+                        {player.guest ? (
+                          <span className="text-xs text-gray-500">guest</span>
+                        ) : canRate ? (
                           <PlayerRating 
                             player={{ name: player.name, team: 'white' }}
                             myRating={ratingData.myRating}
@@ -738,7 +740,9 @@ function GameCard({ game, isExpanded, onToggle }) {
                           {player.goalkeeper && <span>🧤</span>}
                           <span className="text-white">{player.name}</span>
                         </div>
-                        {canRate ? (
+                        {player.guest ? (
+                          <span className="text-xs text-gray-500">guest</span>
+                        ) : canRate ? (
                           <PlayerRating 
                             player={{ name: player.name, team: 'dark' }}
                             myRating={ratingData.myRating}
@@ -1241,7 +1245,8 @@ function SoccerLanding() {
             roster: data.whiteTeam.players.map(p => ({
               name: p.name,
               rating: p.rating || 7.0,
-              goalkeeper: p.goalkeeper || false
+              goalkeeper: p.goalkeeper || false,
+              guest: p.slot || p.guest || null
             })),
             totalRating: data.whiteTeam.totalRating,
             avgRating: data.whiteTeam.avgRating,
@@ -1251,7 +1256,8 @@ function SoccerLanding() {
             roster: data.darkTeam.players.map(p => ({
               name: p.name,
               rating: p.rating || 7.0,
-              goalkeeper: p.goalkeeper || false
+              goalkeeper: p.goalkeeper || false,
+              guest: p.slot || p.guest || null
             })),
             totalRating: data.darkTeam.totalRating,
             avgRating: data.darkTeam.avgRating,

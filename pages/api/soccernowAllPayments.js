@@ -1,4 +1,5 @@
 import { getSoccerWeek, filterToWeek, latestRecordPerName, buildActiveTeams, getQueueTimestamp } from '../../helpers/soccerWeek';
+import { isGuestSlot, ratingFor } from '../../helpers/guestSlots';
 import { getPaymentsCollection, getGamesCollection, getPlayersCollection } from "../../helpers/firestoreClient";
 
 // Check if running in production (Vercel) or development
@@ -63,9 +64,10 @@ async function autoArchivePreviousGame(todayInPT, allPayments) {
       );
       return {
         name: payment.name,
-        rating: playerData?.rating || 7.0,
+        rating: ratingFor(payment, playerData),
         position: playerData?.position || 'midfielder',
-        goalkeeper: payment.goalkeeper || false
+        goalkeeper: payment.goalkeeper || false,
+        ...(isGuestSlot(payment) ? { guest: payment.slot } : {})
       };
     });
     
@@ -76,9 +78,10 @@ async function autoArchivePreviousGame(todayInPT, allPayments) {
       );
       return {
         name: payment.name,
-        rating: playerData?.rating || 7.0,
+        rating: ratingFor(payment, playerData),
         position: playerData?.position || 'midfielder',
-        goalkeeper: payment.goalkeeper || false
+        goalkeeper: payment.goalkeeper || false,
+        ...(isGuestSlot(payment) ? { guest: payment.slot } : {})
       };
     });
     
@@ -210,8 +213,9 @@ export default async function user(req, res) {
     // Read-only theoretical waitlist:
     // if >16 paid players are "in", overflow paid players are queued by payment time.
 
+    // Guests (outside keepers/extras) don't take a paid spot in the queue.
     const paidQueue = mergedData
-      .filter((item) => item.paid)
+      .filter((item) => item.paid && !isGuestSlot(item))
       .sort((a, b) => getQueueTimestamp(a) - getQueueTimestamp(b));
 
     const theoreticalWaitlist =

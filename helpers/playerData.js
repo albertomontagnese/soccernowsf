@@ -1,3 +1,4 @@
+import { guestSlotInfo, isGuestSlot } from "./guestSlots";
 import {
   Container,
   Table,
@@ -644,6 +645,23 @@ export function Recap({ payments, darkTeam, whiteTeam }) {
           </p>
         )}
       </div>
+      {/* Guests from outside the group (outside keepers / extras) */}
+      {safePayments.some(isGuestSlot) && (
+        <div className="recap">
+          <p>
+            <span role="img" aria-label="guests">
+              🙌
+            </span>{" "}
+            Guests from outside the group:{" "}
+            <strong>
+              {safePayments
+                .filter(isGuestSlot)
+                .map((g) => `${guestSlotInfo(g).icon} ${g.name.replace(/^Guest /, "")} (${g.team === "white" ? "white" : "dark"})`)
+                .join(", ")}
+            </strong>
+          </p>
+        </div>
+      )}
       {/* Unpaid players check for White team */}
       <div className="recap">
         {allUnpaid.length > 0 ? (
@@ -712,22 +730,9 @@ export function renderTableRows(
           !payment.paid ? "not-paid" : ""
         } ${"cur-id-" + curId}`}
       >
-        {isEditMode && !editingId && (
-          <TableCell>
-            {isSmallDevice ? (
-              <div>{payment.id?.toString().slice(-2) || 'N/A'}</div>
-            ) : (
-              <div>{payment.id?.toString() || 'N/A'}</div>
-            )}
-          </TableCell>
-        )}
-        {isEditMode && !editingId && (
-          <TableCell>
-            {isSmallDevice ? (
-              <div></div>
-            ) : (
-              <div>{payment.id ? timestampToReadableDate(payment.id, isEditMode) : 'N/A'}</div>
-            )}
+        {isEditMode && !editingId && !isSmallDevice && (
+          <TableCell title={`id ${payment.id || "N/A"}`} sx={{ whiteSpace: "nowrap", color: "#71717a", fontSize: "0.75rem" }}>
+            {payment.id ? timestampToReadableDate(payment.id, isEditMode) : 'N/A'}
           </TableCell>
         )}
         <TableCell>
@@ -765,10 +770,28 @@ export function renderTableRows(
               )}
             />
           ) : (
-            `${idx + 1}) ${payment.goalkeeper ? "🧤" : ""} ${payment.name}`
+            <span>
+              {`${idx + 1}) ${payment.goalkeeper ? "🧤" : ""} ${payment.name}`}
+              {isGuestSlot(payment) && (
+                <span
+                  title="From outside the group"
+                  style={{
+                    marginLeft: 6,
+                    padding: "1px 6px",
+                    borderRadius: 8,
+                    fontSize: "0.7rem",
+                    background: "#e0f2fe",
+                    color: "#075985",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  guest
+                </span>
+              )}
+            </span>
           )}
         </TableCell>
-        {isEditMode && !editingId && (
+        {isEditMode && !editingId && !isSmallDevice && (
           <TableCell>
             {editingId === payment.id ? (
               <TextField
@@ -874,12 +897,15 @@ export function renderTableRows(
                 <Button
                   variant="contained"
                   color="primary"
+                  size="small"
                   onClick={() => handleEdit(payment.id)}
                 >
                   Edit
                 </Button>
                 <Button
                   color="secondary"
+                  size="small"
+                  title="Delete"
                   onClick={() => handleDelete(payment.id)}
                 >
                   <DeleteIcon />

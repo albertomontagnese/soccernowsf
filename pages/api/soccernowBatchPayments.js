@@ -1,3 +1,4 @@
+import { GUEST_SLOTS } from "../../helpers/guestSlots";
 import { getPaymentsCollection, getPlayersCollection } from "../../helpers/firestoreClient";
 
 /**
@@ -49,6 +50,15 @@ export default async function handler(req, res) {
         goalkeeper: payment.goalkeeper || false,
         teamOverridden: payment.teamOverridden || false,
       };
+
+      // Optional extras, stored only when sent so older callers are unchanged.
+      if (typeof payment.slot === 'string' && GUEST_SLOTS[payment.slot]) {
+        paymentData.slot = payment.slot;
+        paymentData.slotSource = payment.slotSource === 'poll' ? 'poll' : 'manual';
+      }
+      if (typeof payment.paymentMethod === 'string' && payment.paymentMethod.trim()) {
+        paymentData.paymentMethod = payment.paymentMethod.trim();
+      }
 
       batch.set(docRef, paymentData, { merge: true });
       results.push({ id: id.toString(), name: payment.name, status: 'queued' });

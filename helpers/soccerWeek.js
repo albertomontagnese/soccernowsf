@@ -1,3 +1,5 @@
+import { isGuestSlot } from './guestSlots';
+
 // Shared "soccer week" logic so every page agrees on who is playing this week.
 // Cycle: Friday 00:01 PT through Thursday 23:59 PT (game is Thursday 7pm PT).
 
@@ -108,9 +110,11 @@ export function buildActiveTeams(weekItems) {
   let autoWaitlist = [];
   const total = whiteTeam.length + darkTeam.length;
   if (total > 16) {
-    const latestFirst = [...whiteTeam, ...darkTeam].sort(
-      (a, b) => getQueueTimestamp(b) - getQueueTimestamp(a)
-    );
+    // Guest keepers/extras are invited by the organizer, so they are never
+    // the ones bumped: only regular players are candidates for the waitlist.
+    const latestFirst = [...whiteTeam, ...darkTeam]
+      .filter((item) => !isGuestSlot(item))
+      .sort((a, b) => getQueueTimestamp(b) - getQueueTimestamp(a));
     autoWaitlist = latestFirst.slice(0, total - 16);
     whiteTeam = whiteTeam.filter((item) => !autoWaitlist.includes(item));
     darkTeam = darkTeam.filter((item) => !autoWaitlist.includes(item));

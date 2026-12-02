@@ -1,4 +1,5 @@
 import { getSoccerWeek, filterToWeek, latestRecordPerName, buildActiveTeams } from '../../helpers/soccerWeek';
+import { isGuestSlot, ratingFor } from '../../helpers/guestSlots';
 import { getGamesCollection, getPlayersCollection, getPaymentsCollection, getVotesCollection, getCommentsCollection, getFirestore } from "../../helpers/firestoreClient";
 
 /**
@@ -79,7 +80,7 @@ export default async function handler(req, res) {
           const playerData = allPlayers.find(player => 
             (player.name || '').trim().toLowerCase() === paymentName
           );
-          const rating = playerData?.rating || 7.0;
+          const rating = ratingFor(payment, playerData);
           console.log(`White: ${payment.name} -> rating: ${rating} (found: ${!!playerData})`);
           return { ...payment, rating };
         });
@@ -89,7 +90,7 @@ export default async function handler(req, res) {
           const playerData = allPlayers.find(player => 
             (player.name || '').trim().toLowerCase() === paymentName
           );
-          const rating = playerData?.rating || 7.0;
+          const rating = ratingFor(payment, playerData);
           console.log(`Dark: ${payment.name} -> rating: ${rating} (found: ${!!playerData})`);
           return { ...payment, rating };
         });
@@ -196,9 +197,10 @@ export default async function handler(req, res) {
           );
           return {
             name: payment.name,
-            rating: playerData?.rating || 7.0,
+            rating: ratingFor(payment, playerData),
             position: playerData?.position || 'midfielder',
-            goalkeeper: payment.goalkeeper || false
+            goalkeeper: payment.goalkeeper || false,
+            ...(isGuestSlot(payment) ? { guest: payment.slot } : {})
           };
         });
         
@@ -209,9 +211,10 @@ export default async function handler(req, res) {
           );
           return {
             name: payment.name,
-            rating: playerData?.rating || 7.0,
+            rating: ratingFor(payment, playerData),
             position: playerData?.position || 'midfielder',
-            goalkeeper: payment.goalkeeper || false
+            goalkeeper: payment.goalkeeper || false,
+            ...(isGuestSlot(payment) ? { guest: payment.slot } : {})
           };
         });
         
@@ -270,9 +273,10 @@ export default async function handler(req, res) {
           const playerData = allPlayers.find(player => player.name === payment.name);
           return {
             name: payment.name,
-            rating: playerData?.rating || 7.0,
+            rating: ratingFor(payment, playerData),
             position: playerData?.position || 'midfielder',
-            goalkeeper: payment.goalkeeper || false
+            goalkeeper: payment.goalkeeper || false,
+            ...(isGuestSlot(payment) ? { guest: payment.slot } : {})
           };
         });
         
@@ -280,9 +284,10 @@ export default async function handler(req, res) {
           const playerData = allPlayers.find(player => player.name === payment.name);
           return {
             name: payment.name,
-            rating: playerData?.rating || 7.0,
+            rating: ratingFor(payment, playerData),
             position: playerData?.position || 'midfielder',
-            goalkeeper: payment.goalkeeper || false
+            goalkeeper: payment.goalkeeper || false,
+            ...(isGuestSlot(payment) ? { guest: payment.slot } : {})
           };
         });
         

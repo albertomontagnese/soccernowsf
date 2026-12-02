@@ -1,5 +1,6 @@
 import { getPaymentsCollection, getPlayersCollection } from "../../helpers/firestoreClient";
 import { autoPopulatePlayerData } from "../../helpers/playerAutoPopulation";
+import { GUEST_SLOTS } from "../../helpers/guestSlots";
 
 function dateToTimestamp(dateString) {
   const timestamp = Date.parse(dateString);
@@ -76,7 +77,9 @@ function getCurrentCycleWindowUtc() {
 
 export default async function updateUser(req, res) {
   try {
-    let { id, name, money, date, paid, team, goalkeeper, teamOverridden, manualWaitlist, paymentMethod } = req.body;
+    let { id, name, money, date, paid, team, goalkeeper, teamOverridden, manualWaitlist, paymentMethod, slot, slotSource } = req.body;
+    // Guest slot (outside keeper / extra). Only known slots are stored.
+    const guestSlot = typeof slot === "string" && GUEST_SLOTS[slot] ? slot : null;
     // for any of this if it's undefined make it = "". paid make it false
 
     const newId = id ? id : dateToTimestamp(date);
@@ -170,6 +173,11 @@ export default async function updateUser(req, res) {
       if (typeof paymentMethod === "string" && paymentMethod.trim()) {
         updatedUserData.paymentMethod = paymentMethod.trim();
       }
+      if (guestSlot) {
+        updatedUserData.slot = guestSlot;
+        updatedUserData.slotSource = slotSource === "poll" ? "poll" : (existingRecord?.slotSource || "manual");
+      }
+      const isGuest = Boolean(guestSlot || GUEST_SLOTS[existingRecord?.slot]);
 
       console.log("data to be stored");
       console.log(updatedUserData);
@@ -177,7 +185,8 @@ export default async function updateUser(req, res) {
       // First, check if player exists in config to get their preferred team/rating
       let finalUpdatedUserData = updatedUserData;
       
-      try {
+      // Guests are not real players: skip the player-config team lookup.
+      if (!isGuest) try {
         console.log(`Checking player config for: ${name}`);
         
         // Get player config data from Firestore
@@ -215,7 +224,7 @@ export default async function updateUser(req, res) {
       // Rule:
       // - If one team already has >=8 and the other has <8, force new player to the other team.
       // - If both teams are full (>=8), keep assignment and let waitlist logic handle overflow.
-      if (!hasExistingRecord && !teamOverridden) {
+      if (!hasExistingRecord && !teamOverridden && !isGuest) {
         try {
           const { cycleStartUtc, cycleEndUtc } = getCurrentCycleWindowUtc();
           const cycleSnapshot = await paymentsRef.where('money', '==', 7).get();
@@ -271,7 +280,7 @@ export default async function updateUser(req, res) {
         console.log('Payment record saved with config data');
 
         // Auto-create player profile only if this is a new player (not in config)
-        try {
+        if (!isGuest) try {
           const playerSnapshot = await playersRef.where('name', '==', name).get();
 
           if (playerSnapshot.empty) {
