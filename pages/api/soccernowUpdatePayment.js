@@ -2,6 +2,7 @@ import { getPaymentsCollection, getPlayersCollection } from "../../helpers/fires
 import { autoPopulatePlayerData } from "../../helpers/playerAutoPopulation";
 import { GUEST_SLOTS } from "../../helpers/guestSlots";
 import { getRequestRole } from "../../helpers/adminAuth";
+import { getSoccerWeek, buildNameAliases, personKey } from "../../helpers/soccerWeek";
 
 function dateToTimestamp(dateString) {
   const timestamp = Date.parse(dateString);
@@ -83,7 +84,7 @@ export default async function updateUser(req, res) {
     const guestSlot = typeof slot === "string" && GUEST_SLOTS[slot] ? slot : null;
     // for any of this if it's undefined make it = "". paid make it false
 
-    const newId = id ? id : dateToTimestamp(date);
+    let newId = id ? id : dateToTimestamp(date);
     date = newId;
     if (name === undefined) {
       name = "";
@@ -152,6 +153,49 @@ export default async function updateUser(req, res) {
         return;
       }
     }
+
+    // A new payment for someone who is already on this week's list as unpaid
+    // (the WhatsApp poll sync adds "In" voters that way) marks that entry
+    // paid instead of creating a second record for the same person.
+    let ingestId = null;
+    if (!hasExistingRecord && paid === true && Number(money) === 7 && !guestSlot) {
+      try {
+        const ts = parseInt(newId, 10);
+        const week = getSoccerWeek(Number.isFinite(ts) ? new Date(ts) : new Date());
+        const snap = await paymentsRef.where("money", "==", 7).get();
+        const weekItems = snap.docs
+          .map((doc) => ({ id: doc.id, ...doc.data() }))
+          .filter((r) => {
+            const d = parseInt(r.date || "0", 10);
+            return d >= week.startTimestamp && d <= week.endTimestamp;
+          });
+        // A retry of a payment that was already merged into an entry.
+        let target = weekItems.find((r) => r.ingestId && String(r.ingestId) === String(newId));
+        if (!target) {
+          const playersSnap = await playersRef.get();
+          const aliases = buildNameAliases(playersSnap.docs.map((doc) => doc.data()));
+          const key = personKey(name, aliases);
+          target = weekItems
+            .filter((r) => !r.paid && !GUEST_SLOTS[r.slot] && key && personKey(r.name, aliases) === key)
+            .sort((a, b) => parseInt(a.date || "0", 10) - parseInt(b.date || "0", 10))[0];
+        }
+        if (target) {
+          console.log(`Payment ${newId} for ${name} marks existing entry ${target.id} (${target.name}) paid`);
+          ingestId = target.ingestId || newId;
+          existingRecord = target;
+          hasExistingRecord = true;
+          id = target.id;
+          newId = String(target.id);
+          date = target.date || newId;
+          name = target.name;
+          team = target.team || team;
+          goalkeeper = Boolean(target.goalkeeper);
+          teamOverridden = Boolean(target.teamOverridden);
+        }
+      } catch (mergeErr) {
+        console.error("Could not look for an unpaid entry to mark paid:", mergeErr);
+      }
+    }
     try {
       // Modify the user data
       const nowIso = new Date().toISOString();
@@ -193,6 +237,7 @@ export default async function updateUser(req, res) {
         lastEditedAt: nowIso,
         createdByApiAt: existingRecord?.createdByApiAt || nowIso,
       };
+      if (ingestId) updatedUserData.ingestId = String(ingestId);
       // Optional source of the payment ("Venmo", "Zelle"); only stored when sent.
       if (typeof paymentMethod === "string" && paymentMethod.trim()) {
         updatedUserData.paymentMethod = paymentMethod.trim();
