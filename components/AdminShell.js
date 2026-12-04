@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { getAdminRole, logoutAdmin, ROLE_EVENT } from "./LoginGate";
+import { fetchAdminRole, getAdminRole, logoutAdmin, ROLE_EVENT } from "./LoginGate";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { Box, Button, CssBaseline, GlobalStyles } from "@mui/material";
@@ -66,11 +66,12 @@ export default function AdminShell({ children }) {
   useEffect(() => {
     const sync = () => setRole(getAdminRole());
     sync();
+    fetchAdminRole();
     window.addEventListener(ROLE_EVENT, sync);
     return () => window.removeEventListener(ROLE_EVENT, sync);
   }, []);
-  const logout = () => {
-    logoutAdmin();
+  const logout = async () => {
+    await logoutAdmin();
     window.location.reload();
   };
 

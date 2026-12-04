@@ -1,4 +1,5 @@
 import { getSoccerWeek, filterToWeek, latestRecordPerName, buildActiveTeams, getQueueTimestamp } from '../../helpers/soccerWeek';
+import { canSeeRatings, getRequestRole, stripPrivate } from "../../helpers/adminAuth";
 import { isGuestSlot, ratingFor } from '../../helpers/guestSlots';
 import { getPaymentsCollection, getGamesCollection, getPlayersCollection } from "../../helpers/firestoreClient";
 
@@ -122,6 +123,7 @@ async function autoArchivePreviousGame(todayInPT, allPayments) {
 }
 
 export default async function user(req, res) {
+  const role = getRequestRole(req);
   try {
     // Debug mode - return all payments without date filtering
     const { debug } = req.query;
@@ -244,14 +246,16 @@ export default async function user(req, res) {
     // Include all players that passed date filter for debugging
     const allFilteredNames = filteredData.map(p => p.name);
     
+    // Player ratings are private: only the owner login and the bot get them.
+    const pub = (list) => (canSeeRatings(role) ? list : (list || []).map(stripPrivate));
     res.status(200).json({
       message: "Data filtered successfully",
-      data: mergedData,
-      whiteTeam,
-      darkTeam,
-      waitlist,
-      theoreticalWaitlist,
-      latePayersNotWaitlist,
+      data: pub(mergedData),
+      whiteTeam: pub(whiteTeam),
+      darkTeam: pub(darkTeam),
+      waitlist: pub(waitlist),
+      theoreticalWaitlist: pub(theoreticalWaitlist),
+      latePayersNotWaitlist: pub(latePayersNotWaitlist),
       debug: {
         todayInPT: todayInPT.toString(),
         thursdayGameDate: thursdayPT.toString(),

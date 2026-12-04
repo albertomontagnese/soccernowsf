@@ -1,4 +1,5 @@
 import { getSoccerWeek, filterToWeek, latestRecordPerName, buildActiveTeams } from '../../helpers/soccerWeek';
+import { canSeeRatings, getRequestRole, requireRole, stripPrivate } from '../../helpers/adminAuth';
 import { isGuestSlot, ratingFor } from '../../helpers/guestSlots';
 import { getGamesCollection, getPlayersCollection, getPaymentsCollection, getVotesCollection, getCommentsCollection, getFirestore } from "../../helpers/firestoreClient";
 
@@ -49,7 +50,23 @@ function getGameDateId(date = new Date()) {
   return `${year}-${month}-${dayOfMonth}`;
 }
 
+// Removes per-player ratings from a game for public responses. Team totals
+// and win odds stay public.
+function publicGame(game) {
+  if (!game || typeof game !== 'object') return game;
+  const team = (t) => {
+    if (!t || typeof t !== 'object') return t;
+    const out = { ...t };
+    if (Array.isArray(t.roster)) out.roster = t.roster.map(stripPrivate);
+    if (Array.isArray(t.players)) out.players = t.players.map(stripPrivate);
+    return out;
+  };
+  return { ...game, whiteTeam: team(game.whiteTeam), darkTeam: team(game.darkTeam) };
+}
+
 export default async function handler(req, res) {
+  const role = getRequestRole(req);
+  const isPrivate = canSeeRatings(role);
   try {
     if (req.method === 'GET') {
       // Get game history or specific game
@@ -103,13 +120,13 @@ export default async function handler(req, res) {
         
         return res.status(200).json({
           whiteTeam: { 
-            players: whiteTeam, 
+            players: isPrivate ? whiteTeam : whiteTeam.map(stripPrivate), 
             totalRating: whiteRating,
             avgRating: whiteTeam.length > 0 ? (whiteRating / whiteTeam.length).toFixed(1) : 0,
             winProbability: whiteOdds 
           },
           darkTeam: { 
-            players: darkTeam, 
+            players: isPrivate ? darkTeam : darkTeam.map(stripPrivate), 
             totalRating: darkRating,
             avgRating: darkTeam.length > 0 ? (darkRating / darkTeam.length).toFixed(1) : 0,
             winProbability: darkOdds 
@@ -126,7 +143,8 @@ export default async function handler(req, res) {
           return res.status(404).json({ message: 'Game not found' });
         }
         
-        return res.status(200).json({ game: { id: doc.id, ...doc.data() } });
+        const game = { id: doc.id, ...doc.data() };
+        return res.status(200).json({ game: isPrivate ? game : publicGame(game) });
       }
       
       // Get all games (history)
@@ -134,10 +152,12 @@ export default async function handler(req, res) {
       const snapshot = await gamesRef.orderBy('gameDate', 'desc').limit(20).get();
       const games = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
       
-      return res.status(200).json({ games });
+      return res.status(200).json({ games: isPrivate ? games : games.map(publicGame) });
     }
     
     else if (req.method === 'POST') {
+      // Archiving / creating games is admin-only.
+      if (!requireRole(req, res, ['owner', 'service'])) return;
       // Save a game to history (typically called after game ends, or manually)
       const { action } = req.query;
       
@@ -366,6 +386,7 @@ export default async function handler(req, res) {
       
       // Migration: move votes from one game ID to another
       if (action === 'migrate-votes') {
+        if (!requireRole(req, res, ['owner', 'service'])) return;
         const { fromGameId, toGameId } = req.body;
         
         if (!fromGameId || !toGameId) {
@@ -436,6 +457,7 @@ export default async function handler(req, res) {
     }
     
     else if (req.method === 'DELETE') {
+      if (!requireRole(req, res, ['owner', 'service'])) return;
       // Delete a game and its associated votes/comments
       const { gameId } = req.body;
       

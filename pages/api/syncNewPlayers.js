@@ -1,10 +1,12 @@
 import { syncNewPlayersFromPayments, autoPopulatePlayerData } from "../../helpers/playerAutoPopulation";
+import { canSeeRatings, getRequestRole, requireRole, stripPrivate } from "../../helpers/adminAuth";
 
 export default async function handler(req, res) {
   // Only allow POST requests
   if (req.method !== 'POST') {
     return res.status(405).json({ message: 'Method not allowed' });
   }
+  if (!requireRole(req, res)) return;
 
   try {
     // Check if this is a manual player creation or auto-sync

@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { canSeeRatings, getRequestRole, requireRole, stripPrivate } from "../../helpers/adminAuth";
 import path from 'path';
 import { getPlayersCollection } from "../../helpers/firestoreClient";
 
@@ -17,13 +18,16 @@ export default async function handler(req, res) {
           const snapshot = await playersRef.get();
           const players = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
           
-          return res.status(200).json({ players });
+          // The public player directory gets names and Venmo only; ratings
+          // and phone numbers are for the owner login and the bot.
+          const role = getRequestRole(req);
+          return res.status(200).json({ players: canSeeRatings(role) ? players : players.map(stripPrivate) });
         } catch (dbError) {
           console.error('Firestore error:', dbError);
           
           // For errors, return default players but log the error
           console.error('Firestore error, falling back to default players:', dbError);
-          return res.status(200).json({ players: getDefaultPlayers() });
+          return res.status(200).json({ players: canSeeRatings(getRequestRole(req)) ? getDefaultPlayers() : getDefaultPlayers().map(stripPrivate) });
         }
       } else {
         // Use file system in development
@@ -39,6 +43,8 @@ export default async function handler(req, res) {
     } 
     
     else if (req.method === 'POST') {
+      // Replaces the whole players collection: owner only.
+      if (!requireRole(req, res, ['owner', 'service'])) return;
       const { players } = req.body;
       
       if (!players || !Array.isArray(players)) {

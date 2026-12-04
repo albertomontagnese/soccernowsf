@@ -1,6 +1,7 @@
 import { getPaymentsCollection, getPlayersCollection } from "../../helpers/firestoreClient";
 import { autoPopulatePlayerData } from "../../helpers/playerAutoPopulation";
 import { GUEST_SLOTS } from "../../helpers/guestSlots";
+import { getRequestRole } from "../../helpers/adminAuth";
 
 function dateToTimestamp(dateString) {
   const timestamp = Date.parse(dateString);
@@ -127,6 +128,29 @@ export default async function updateUser(req, res) {
       console.log("Error", err.stack);
       res.status(500).json({ message: "Error fetching data", error: err });
       return;
+    }
+
+    // Logged-in admins and the bot (API key) may write anything. Without a
+    // login only the payment ingester's shape is accepted: a new paid $7
+    // record, or a retry of that same record. It can't change or unpay
+    // anyone else's record.
+    if (!getRequestRole(req)) {
+      const sameRecordRetry =
+        hasExistingRecord &&
+        existingRecord.paid === true &&
+        String(existingRecord.name || "").trim().toLowerCase() === String(name || "").trim().toLowerCase();
+      const looksLikeIngest =
+        paid === true &&
+        Number(money) === 7 &&
+        String(name || "").trim() !== "" &&
+        !guestSlot &&
+        !manualWaitlist &&
+        !teamOverridden &&
+        (!hasExistingRecord || sameRecordRetry);
+      if (!looksLikeIngest) {
+        res.status(401).json({ message: "Login required" });
+        return;
+      }
     }
     try {
       // Modify the user data

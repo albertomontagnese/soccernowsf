@@ -1,4 +1,5 @@
 import { GUEST_SLOTS } from "../../helpers/guestSlots";
+import { canSeeRatings, getRequestRole, requireRole, stripPrivate } from "../../helpers/adminAuth";
 import { getPaymentsCollection, getPlayersCollection } from "../../helpers/firestoreClient";
 
 /**
@@ -9,6 +10,7 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ message: 'Method not allowed' });
   }
+  if (!requireRole(req, res)) return;
 
   try {
     const { payments } = req.body;

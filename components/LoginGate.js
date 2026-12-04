@@ -1,30 +1,55 @@
 import React, { useEffect, useState } from "react";
 import { Box, Button, Paper, TextField, Typography } from "@mui/material";
 
-// Simple client-side admin logins.
+// Admin login. The check happens on the server (/api/adminSession, logins in
+// Vercel env vars) and the session is an HttpOnly cookie, so no password is
+// in the browser bundle.
 //   owner: Alberto. Sees everything (/soccernowEdit and /playerConfig).
 //   guest: helpers Alberto gives the roster login to. Only /soccernowEdit,
 //          and the admin nav never shows /playerConfig to them.
-// Note: this only hides pages in the browser; it is not real security.
-const ACCOUNTS = [
-  { username: "Alberto", password: "ForzaJuve+", role: "owner" },
-  { username: "roster", password: "Garfield745", role: "guest" },
-];
-
 export const ROLE_EVENT = "soccernow-admin-role";
 
-// 'owner' | 'guest' | null. Browsers logged in before roles existed only
-// have isAuthenticated=true, and that was always the owner login.
-export function getAdminRole() {
-  try {
-    if (localStorage.getItem("isAuthenticated") !== "true") return null;
-    return localStorage.getItem("adminRole") === "guest" ? "guest" : "owner";
-  } catch {
-    return null;
-  }
+let cachedRole = null;
+
+function setCachedRole(role) {
+  cachedRole = role === "owner" || role === "guest" ? role : null;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(ROLE_EVENT));
 }
 
-export function logoutAdmin() {
+// 'owner' | 'guest' | null, as last confirmed by the server.
+export function getAdminRole() {
+  return cachedRole;
+}
+
+let pending = null;
+export function fetchAdminRole() {
+  if (!pending) {
+    pending = fetch("/api/adminSession", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { role: null }))
+      .catch(() => ({ role: null }))
+      .then((d) => {
+        setCachedRole(d.role);
+        return cachedRole;
+      })
+      .finally(() => {
+        pending = null;
+      });
+  }
+  return pending;
+}
+
+export async function logoutAdmin() {
+  try {
+    await fetch("/api/adminSession", { method: "DELETE" });
+  } catch {
+    // ignore
+  }
+  setCachedRole(null);
+}
+
+// Browsers from the old client-side login kept a flag in localStorage. It no
+// longer grants anything, so clear it.
+function clearLegacyFlags() {
   try {
     localStorage.removeItem("isAuthenticated");
     localStorage.removeItem("adminRole");
@@ -40,34 +65,49 @@ export default function LoginGate({ title = "Admin login", allow = ["owner", "gu
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
+  const [busy, setBusy] = useState(false);
+
   useEffect(() => {
-    setRole(getAdminRole());
-    setReady(true);
+    clearLegacyFlags();
+    let alive = true;
+    fetchAdminRole().then((r) => {
+      if (!alive) return;
+      setRole(r);
+      setReady(true);
+    });
+    const sync = () => setRole(getAdminRole());
+    window.addEventListener(ROLE_EVENT, sync);
+    return () => {
+      alive = false;
+      window.removeEventListener(ROLE_EVENT, sync);
+    };
   }, []);
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
-    // Username is not case-sensitive; password is.
-    const account = ACCOUNTS.find(
-      (a) => a.username.toLowerCase() === username.trim().toLowerCase() && a.password === password
-    );
-    if (!account) {
-      setError("Wrong username or password");
-      return;
-    }
-    if (!allow.includes(account.role)) {
-      setError("Wrong username or password");
-      return;
-    }
+    setBusy(true);
     setError("");
     try {
-      localStorage.setItem("isAuthenticated", "true");
-      localStorage.setItem("adminRole", account.role);
+      const res = await fetch("/api/adminSession", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !allow.includes(data.role)) {
+        // A guest login on an owner-only page: don't keep that session here.
+        if (res.ok) await logoutAdmin();
+        setError("Wrong username or password");
+        return;
+      }
+      setPassword("");
+      setCachedRole(data.role);
+      setRole(data.role);
     } catch {
-      // ignore
+      setError("Could not reach the server. Try again.");
+    } finally {
+      setBusy(false);
     }
-    setRole(account.role);
-    window.dispatchEvent(new Event(ROLE_EVENT));
   };
 
   if (!ready) return null;
@@ -102,8 +142,8 @@ export default function LoginGate({ title = "Admin login", allow = ["owner", "gu
             {error}
           </Typography>
         )}
-        <Button type="submit" variant="contained" fullWidth sx={{ mt: 2 }}>
-          Log in
+        <Button type="submit" variant="contained" fullWidth sx={{ mt: 2 }} disabled={busy}>
+          {busy ? "Logging in…" : "Log in"}
         </Button>
       </Paper>
     </Box>

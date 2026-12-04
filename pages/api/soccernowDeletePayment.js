@@ -1,6 +1,8 @@
 import { getPaymentsCollection } from "../../helpers/firestoreClient";
+import { canSeeRatings, getRequestRole, requireRole, stripPrivate } from "../../helpers/adminAuth";
 
 export default async function deleteUser(req, res) {
+  if (!requireRole(req, res)) return;
   try {
     const { id } = req.body;
 
