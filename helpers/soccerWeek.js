@@ -76,11 +76,55 @@ export function filterToWeek(items, { startTimestamp, endTimestamp }) {
   });
 }
 
-// One record per name: the most recent paid record, else the most recent record.
-export function latestRecordPerName(items) {
+// Same person, written differently: "Lorenzo Donati", "lorenzo donati",
+// "LORENZO  DONATI". Accents are ignored too.
+export function nameKey(name) {
+  return String(name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+// Maps every known spelling of a player (their name and their Venmo full
+// name from the players collection) to one key, so the poll's roster entry
+// and the Venmo/Zelle payment for the same person are treated as one player.
+export function buildNameAliases(players = []) {
+  const aliases = new Map();
+  const ambiguous = new Set();
+  for (const player of players || []) {
+    const canonical = nameKey(player?.name);
+    if (!canonical) continue;
+    for (const spelling of [player.name, player.venmoFullName]) {
+      const key = nameKey(spelling);
+      if (!key || ambiguous.has(key)) continue;
+      if (aliases.has(key) && aliases.get(key) !== canonical) {
+        // Two players share this spelling: don't guess.
+        aliases.delete(key);
+        ambiguous.add(key);
+        continue;
+      }
+      aliases.set(key, canonical);
+    }
+  }
+  return aliases;
+}
+
+export function personKey(name, aliases) {
+  const key = nameKey(name);
+  return (aliases && aliases.get(key)) || key;
+}
+
+// One record per person: the most recent paid record, else the most recent
+// record. A payment always wins over an unpaid entry (e.g. the one the
+// WhatsApp poll sync adds), whatever their order or spelling.
+export function latestRecordPerName(items, players = []) {
+  const aliases = buildNameAliases(players);
   const grouped = items.reduce((acc, item) => {
-    acc[item.name] = acc[item.name] || [];
-    acc[item.name].push(item);
+    const key = personKey(item.name, aliases);
+    acc[key] = acc[key] || [];
+    acc[key].push(item);
     return acc;
   }, {});
   return Object.values(grouped).map((group) => {
@@ -97,8 +141,8 @@ export function getQueueTimestamp(item) {
 }
 
 // Splits this week's records into the active white/dark rosters (max 16, latest payers bumped).
-export function buildActiveTeams(weekItems) {
-  const merged = latestRecordPerName(weekItems);
+export function buildActiveTeams(weekItems, players = []) {
+  const merged = latestRecordPerName(weekItems, players);
   merged.sort((a, b) => parseInt(a.date || '0', 10) - parseInt(b.date || '0', 10));
 
   const manuallyWaitlisted = merged.filter((item) => Boolean(item.manualWaitlist));

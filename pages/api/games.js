@@ -88,7 +88,8 @@ export default async function handler(req, res) {
         // Same week window, dedupe and 16-player cap as /api/soccernowAllPayments
         const week = getSoccerWeek();
         const { whiteTeam: whiteRoster, darkTeam: darkRoster } = buildActiveTeams(
-          filterToWeek(allPayments, week)
+          filterToWeek(allPayments, week),
+          allPlayers
         );
         
         // Enrich with ratings from player config
@@ -207,7 +208,7 @@ export default async function handler(req, res) {
           });
         }
         
-        const uniquePayments = latestRecordPerName(payments);
+        const uniquePayments = latestRecordPerName(payments, allPlayers);
         
         // Build rosters with ratings (using case-insensitive matching)
         const whiteRoster = uniquePayments.filter(p => p.team === 'white').map(payment => {

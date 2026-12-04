@@ -50,12 +50,12 @@ async function autoArchivePreviousGame(todayInPT, allPayments) {
       return null; // Not enough players to archive
     }
     
-    const uniquePayments = latestRecordPerName(prevCyclePayments);
-    
     // Get player ratings
     const playersRef = getPlayersCollection();
     const playersSnapshot = await playersRef.get();
     const allPlayers = playersSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+
+    const uniquePayments = latestRecordPerName(prevCyclePayments, allPlayers);
     
     // Build rosters with ratings
     const whiteRoster = uniquePayments.filter(p => p.team === 'white').map(payment => {
@@ -205,8 +205,18 @@ export default async function user(req, res) {
       console.log(`${i+1}. ${item.name} - ${new Date(itemTime).toLocaleString()} - In cycle: ${inCycle}`);
     });
 
+    // Players (name + Venmo name) let a payment and a poll entry for the same
+    // person merge even when they're spelled differently.
+    let weekPlayers = [];
+    try {
+      const snap = await getPlayersCollection().get();
+      weekPlayers = snap.docs.map(doc => doc.data());
+    } catch (e) {
+      console.warn('Could not load players for name matching:', e.message);
+    }
+
     const { merged: mergedData, whiteTeam, darkTeam, manuallyWaitlisted, autoWaitlist } =
-      buildActiveTeams(filteredData);
+      buildActiveTeams(filteredData, weekPlayers);
     let waitlist;
 
     waitlist = [...manuallyWaitlisted, ...autoWaitlist];
